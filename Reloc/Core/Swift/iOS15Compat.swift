@@ -53,6 +53,35 @@ extension View {
     }
 }
 
+// MARK: - Fit-or-scroll container
+
+/// `ViewThatFits` is iOS 16+. On iOS 15 the content is always wrapped in a
+/// `ScrollView`, which is the graceful equivalent for the search dropdown.
+struct CompatFitOrScroll<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        Group {
+            if #available(iOS 16.0, *) {
+                ViewThatFits(in: .vertical) {
+                    content
+                    ScrollView {
+                        content
+                    }
+                }
+            } else {
+                ScrollView {
+                    content
+                }
+            }
+        }
+    }
+}
+
 // MARK: - App Intents shim
 
 /// `RelocAppIntents.swift` is excluded from the iOS 15 build: App Intents is an

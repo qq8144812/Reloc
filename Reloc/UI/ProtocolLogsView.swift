@@ -125,7 +125,7 @@ struct ProtocolLogsView: View {
                                                 .fill(event.isError ? RelocTheme.crimson : RelocTheme.accent)
                                                 .frame(width: 6, height: 6)
                                             Text(event.name)
-                                                .font(.caption.monospaced().weight(.semibold))
+                                                .font(.system(.caption, design: .monospaced).weight(.semibold))
                                                 .foregroundStyle(event.isError ? RelocTheme.crimson : RelocTheme.accent)
                                             Spacer()
                                             Text(Self.timeFormatter.string(from: event.timestamp))

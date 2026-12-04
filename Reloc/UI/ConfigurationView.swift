@@ -230,7 +230,7 @@ struct ConfigurationView: View {
                                     Text(L10n.tr("settings.shortcuts.copy_prefs_title"))
                                         .foregroundStyle(.primary)
                                     Text("prefs:root=Privacy&path=LOCATION")
-                                        .font(.caption.monospaced())
+                                        .font(.system(.caption, design: .monospaced))
                                         .foregroundStyle(.secondary)
                                         .environment(\.layoutDirection, .leftToRight)
                                 }

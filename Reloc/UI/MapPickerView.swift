@@ -863,19 +863,13 @@ struct MapPickerView: View {
     private var searchDropdownCard: some View {
         Group {
             if !searchResults.isEmpty {
-                ViewThatFits(in: .vertical) {
+                CompatFitOrScroll {
                     searchResultsContent
-                    ScrollView {
-                        searchResultsContent
-                    }
                 }
                 .frame(maxHeight: 240)
             } else if !searchCompleter.suggestions.isEmpty {
-                ViewThatFits(in: .vertical) {
+                CompatFitOrScroll {
                     searchCompletionsContent
-                    ScrollView {
-                        searchCompletionsContent
-                    }
                 }
                 .frame(maxHeight: 240)
             } else if let message = searchStatusMessage {
