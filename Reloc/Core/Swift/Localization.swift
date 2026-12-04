@@ -72,7 +72,10 @@ public enum AppLanguage: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 
     public var isRTL: Bool {
-        Locale.Language(identifier: resolvedCode).characterDirection == .rightToLeft
+        if #available(iOS 16.0, *) {
+            return Locale.Language(identifier: resolvedCode).characterDirection == .rightToLeft
+        }
+        return Locale.characterDirection(forLanguage: resolvedCode) == .rightToLeft
     }
 }
 
