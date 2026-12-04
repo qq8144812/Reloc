@@ -37,6 +37,17 @@ jobs:
           zip -qr Reloc-unsigned.ipa Payload
           ls -lh Reloc-unsigned.ipa
 
+      - name: Verify artifact
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/derived/Build/Products/Release-iphoneos/Reloc.app"
+          echo "--- MinimumOSVersion ---"
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist" || true
+          echo "--- linked frameworks ---"
+          otool -L "$APP/Reloc" | sed -n '1,40p'
+          echo "--- appintents linkage check ---"
+          if otool -L "$APP/Reloc" | grep -qi AppIntents; then echo "WARNING: AppIntents is linked"; else echo "clean: AppIntents not linked"; fi
+
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:

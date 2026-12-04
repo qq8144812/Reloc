@@ -225,7 +225,6 @@ struct MapPickerView: View {
             .padding(.top, 8)
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .toolbarBackground(.hidden, for: .tabBar)
         .relocOnChange(of: searchText) { newValue in
             handleSearchTextChange(newValue)
         }
@@ -275,12 +274,10 @@ struct MapPickerView: View {
                 AntiSnapbackRulesSheet()
             case .routeGoal:
                 RouteGoalSheet(viewModel: viewModel)
-                    .presentationDetents([.fraction(0.62), .large])
-                    .presentationDragIndicator(.visible)
+                    .rlSheet(fractions: [0.62])
             case .paceEditor:
                 RoutePaceSheet(viewModel: viewModel)
-                    .presentationDetents([.fraction(0.56), .large])
-                    .presentationDragIndicator(.visible)
+                    .rlSheet(fractions: [0.56])
             }
         }
         .onAppear {
@@ -3600,7 +3597,7 @@ private struct RouteGoalSheet: View {
     private let lapPresets: [Int] = [2, 3, 5, 8, 10]
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Form {
                 Section {
                     Picker(L10n.tr("route.goal.mode.label"), selection: $viewModel.routeStopGoalKind) {
@@ -3730,7 +3727,7 @@ private struct RoutePaceSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Form {
                 Section {
                     VStack(spacing: 6) {
@@ -3995,7 +3992,7 @@ private struct ManualCoordinateSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Form {
                 Section {
                     Picker(L10n.tr("manual.datum.label"), selection: $datum) {

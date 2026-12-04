@@ -218,7 +218,7 @@ struct PlacesSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             VStack(spacing: 0) {
                 topControlsHeader
 

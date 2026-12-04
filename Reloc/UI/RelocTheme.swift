@@ -166,7 +166,10 @@ struct SettingsIconBadge: View {
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: 28, height: 28)
-            .background(color.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(
+                LinearGradient(colors: [color, color.opacity(0.72)], startPoint: .top, endPoint: .bottom),
+                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+            )
     }
 }
 

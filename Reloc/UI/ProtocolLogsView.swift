@@ -65,7 +65,7 @@ struct ProtocolLogsView: View {
         let events = filteredEvents
         let latestEventID = events.last?.id
 
-        NavigationStack {
+        CompatNavigationStack {
             VStack(spacing: 0) {
                 telemetryDashboard
                     .padding(.horizontal, 14)
