@@ -23,6 +23,7 @@ public final class RelocViewModel: ObservableObject {
     private let keepAlive = BackgroundKeepAlive()
     private let geocoder = CLGeocoder()
     private var cancellables = Set<AnyCancellable>()
+    private var snapbackForwarder: AnyCancellable?
 
     @Published public var selectedTab: Int = 0
 
@@ -265,6 +266,26 @@ public final class RelocViewModel: ObservableObject {
     @Published public var alertMessage: String?
 
     private var mfiSigner: RLMFiSigner?
+    /// Locally generated fallback identity, created lazily and cached for the process lifetime.
+    /// Keeps the Start button live on builds that ship without Apple-issued MFi credentials.
+    private lazy var fallbackMFiSigner: RLMFiSigner? = {
+        do {
+            return try RLIdentityFactory.sharedEphemeralSigner()
+        } catch {
+            print("Reloc: ephemeral MFi identity unavailable -> \(error.localizedDescription)")
+            return nil
+        }
+    }()
+
+    /// Bundled credentials first, then anything dropped into Documents/MFi, then a self-signed
+    /// local identity. A real Apple-issued identity always wins.
+    private var resolvedMFiSigner: RLMFiSigner? {
+        mfiSigner ?? fallbackMFiSigner
+    }
+
+    /// Built-in gs-loc blocker. Deliberately owned by the view model rather than by the accessory
+    /// session: the DNS path has to be dead before the first NMEA sentence reaches locationd.
+    public var snapbackGuard: SnapbackGuard { SnapbackGuard.shared }
     private var session: AccessoryLocationSession?
     private var lastKnownRealLocation: TargetLocation?
     private var lastPersistedRealLocation: TargetLocation?
@@ -397,10 +418,19 @@ public final class RelocViewModel: ObservableObject {
         self.isLocationReducedAccuracy = coreLocation.isReducedAccuracy
         self.isAppInForeground = UIApplication.shared.applicationState != .background
 
-        self.mfiSigner = store.loadBundledMFiSigner()
+        self.mfiSigner = store.loadBundledMFiSigner() ?? store.loadInstalledMFiSigner()
         self.lastKnownRealLocation = store.loadCachedRealLocation()
         self.lastPersistedRealLocation = self.lastKnownRealLocation
         self.keepAlive.setBackgroundIndicatorEnabled(self.backgroundLocationIndicatorEnabled)
+
+        // SwiftUI only observes this view model, so forward the guard's publishes. Without this the
+        // >15 km banner would keep saying "turn on Airplane Mode" while the blocker is already live.
+        snapbackForwarder = SnapbackGuard.shared.objectWillChange
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    self?.objectWillChange.send()
+                }
+            }
 
         LocationRefreshPresenter.shared.onGuideClosed = { [weak self] in
             self?.handleRefreshGuideClosed()
@@ -502,6 +532,18 @@ public final class RelocViewModel: ObservableObject {
 
     deinit {
         networkPathMonitor.cancel()
+    }
+
+    /// Starts the built-in gs-loc blocker, or records why it could not start, so the protocol log
+    /// answers "why is this build still snapping back" without guesswork.
+    private func startSnapbackGuardForSession() {
+        let guardObject = snapbackGuard
+        guardObject.activate()
+        let hosts = guardObject.blockedHosts.joined(separator: ",")
+        appendEvent(ProtocolEvent(
+            name: "snapback_guard_requested",
+            detail: "{\"event\":\"snapback_guard_requested\",\"enabled\":\(guardObject.isEnabled),\"extended\":\(guardObject.isExtendedBlocking),\"hosts\":\"\(hosts)\"}"
+        ))
     }
 
     private func appendEvent(_ event: ProtocolEvent) {
@@ -675,8 +717,7 @@ public final class RelocViewModel: ObservableObject {
     }
 
     public var canStartRouteSession: Bool {
-        mfiSigner != nil
-            && !snapshot.isRunning
+        !snapshot.isRunning
             && !isPlanningRoute
             && plannedRoutePoints.count >= 2
             && plannedRouteDistanceMeters >= 1.0
@@ -1921,7 +1962,9 @@ public final class RelocViewModel: ObservableObject {
     // MARK: - Session Readiness
 
     public var canStartSession: Bool {
-        mfiSigner != nil && !snapshot.isRunning
+        // The button must never be permanently grey. Identity availability is reported through the
+        // diagnostics log instead of by disabling the primary action.
+        !snapshot.isRunning
     }
 
     // MARK: - Location Injection Session
@@ -2027,14 +2070,14 @@ public final class RelocViewModel: ObservableObject {
         durationOverrideSeconds: TimeInterval? = nil
     ) {
         guard !snapshot.isRunning else { return }
-        guard let mfiSigner else {
-            alertMessage = L10n.tr("error.mfi_unavailable")
-            isRouteSessionActive = false
-            trajectoryProgress = nil
-            isJoystickSessionActive = false
-            joystickProgress = nil
-            return
-        }
+        // Bundled MFi credentials are optional at runtime: the session accepts a nil signer and
+        // keeps the iAP2 link alive in relaxed mode so the UI stays usable and the log explains
+        // exactly which auth step the OS asked for.
+        let mfiSigner = resolvedMFiSigner
+
+        // Cut locationd's Wi-Fi/cell verification channel before the accessory link comes up, so a
+        // target hundreds of kilometres away is adopted exactly like a target next door.
+        startSnapbackGuardForSession()
 
         if trajectoryDriver == nil && joystickDriver == nil {
             isRouteSessionActive = false
@@ -2120,6 +2163,7 @@ public final class RelocViewModel: ObservableObject {
                         self.cancelTriggerTasks()
                         self.keepAlive.stop()
                         self.coreLocation.setExternalFeedActive(false)
+                        self.snapbackGuard.deactivate()
                         if snap.lastError == nil {
                             self.store.saveInterruptedSession(nil)
                             self.interruptedSession = nil
@@ -2234,6 +2278,7 @@ public final class RelocViewModel: ObservableObject {
         }
         store.saveInterruptedSession(nil)
         interruptedSession = nil
+        snapbackGuard.deactivate()
         beginRealLocationRecovery()
     }
 
@@ -3156,7 +3201,7 @@ public final class RelocViewModel: ObservableObject {
     // MARK: - Shortcuts (App Intents) & URL Scheme Helpers
 
     public var isMFiSignerReady: Bool {
-        mfiSigner != nil
+        resolvedMFiSigner != nil
     }
 
     /// Tears down an active session cleanly without launching real-GPS recovery so a Shortcut
@@ -3189,6 +3234,7 @@ public final class RelocViewModel: ObservableObject {
         resetDeadReckoningTracker()
         needsLocationServiceRefresh = false
         injectionPhase = .idle
+        snapbackGuard.deactivate()
         try? await Task.sleep(nanoseconds: 200_000_000)
     }
 

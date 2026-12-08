@@ -625,6 +625,26 @@ public final class CredentialStore {
         }
         return try? RLMFiSigner(certificateData: certData, privateKeyData: keyData)
     }
+
+    /// Credentials dropped into the app container by the user (Filza / TrollStore / Files), so a
+    /// sideloaded install can be re-keyed without a rebuild:
+    ///
+    ///     Documents/MFi/certificate.p7b
+    ///     Documents/MFi/identity.pk8
+    public func loadInstalledMFiSigner() -> RLMFiSigner? {
+        let fm = FileManager.default
+        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        let base = docs.appendingPathComponent("MFi", isDirectory: true)
+        let certURL = base.appendingPathComponent("certificate.p7b")
+        let keyURL = base.appendingPathComponent("identity.pk8")
+        guard fm.fileExists(atPath: certURL.path),
+              fm.fileExists(atPath: keyURL.path),
+              let certData = try? Data(contentsOf: certURL),
+              let keyData = try? Data(contentsOf: keyURL) else {
+            return nil
+        }
+        return try? RLMFiSigner(certificateData: certData, privateKeyData: keyData)
+    }
 }
 
 // MARK: - Reloc Favorites & Routes Backup Archive (JSON)

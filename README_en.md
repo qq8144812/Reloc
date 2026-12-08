@@ -9,21 +9,11 @@
     <a href="./README.md">中文</a> · <strong>English</strong> · <a href="./README_ja.md">日本語</a> · <a href="./README_ar.md">العربية</a>
   </p>
   <p>
-    <a href="#project-status"><img src="https://img.shields.io/badge/Status-Discontinued-6E7781?style=flat-square" height="20" /></a>
     <a href="#system-compatibility"><img src="https://img.shields.io/badge/Platform-iOS%20%7C%20iPadOS%2016.0%2B-0A84FF?style=flat-square" height="20" /></a>
     <a href="#building-from-source"><img src="https://img.shields.io/badge/Stack-Swift%20%7C%20ObjC-F05138?style=flat-square" height="20" /></a>
     <a href="#disclaimer--license"><img src="https://img.shields.io/badge/License-AGPL--3.0-red?style=flat-square" height="20" /></a>
   </p>
 </div>
-
----
-
-## Project Status
-
-> [!NOTE]
-> **This project is no longer updated or maintained.**
->
-> Reloc has always been free, open source, and **strictly for development and debugging purposes only**. Due to unauthorized reselling, illicit / gray-market abuse, and certain uncontrollable factors, we have decided to discontinue updates and maintenance, and no future releases, OS compatibility adaptations, or technical support will be provided. Please stay cautious, do not pay anyone for this software, and do not use this project for any illicit, gray-market, or unlawful purposes.
 
 ---
 
@@ -47,21 +37,6 @@
 | **Long-Running Background Keep-Alive** | Pure native background location mode (no silent audio conflicts or extra power drain), event-driven low-wakeup loop, monotonic clocks immune to wall-clock adjustments, and automatic recovery from transient disconnects or unexpected unsubscriptions |
 | **Shortcuts & Automation** | 4 native iOS **Apple Shortcuts (App Intents)**: **Start Virtual Location**, **Start Saved Route**, **Start Location at Coordinates** (WGS-84 / GCJ-02), and **Stop Virtual Location** (all with optional PiP refresh guide toggle); also supports `reloc://start`, `reloc://route`, `reloc://favorite`, and `reloc://stop` URL schemes |
 | **Data & Diagnostics** | Saved places with **group tags, keyword search, and full editing (coordinates / altitude / notes)**; **JSON full-library backup/migration with deduplicated merge import**; 6 built-in UI languages (EN / zh-Hans / zh-Hant / JA / KO / AR with full RTL layout); live `CoreLocation` telemetry dashboard and protocol logs |
-
----
-
-## Comparison with Other Location Solutions
-
-Common standalone, non-jailbreak iOS location tools fall into three main technical approaches: **On-Device Virtual Accessory (Reloc)**, **MitM Network-Location Rewriting (MitM-based Wloc)**, and **Developer Location Simulation (RoamControl, etc.)**. They differ fundamentally in injection layer, prerequisites, system source flags, and policy compatibility:
-
-| Dimension | Reloc (Virtual Accessory) | MitM-Based Wloc (Network Rewriting) | RoamControl (Developer Simulation) |
-| :--- | :--- | :--- | :--- |
-| **Underlying Mechanism** | Creates a local virtual accessory and iAP2 endpoint via `CoreAccessories`, completes MFi-v3 authentication, and streams NMEA-0183 (`$GPGGA` / `$GPRMC`) | Decrypts `gs-loc` (`/clls/wloc`) over HTTPS via a proxy module or local Packet Tunnel (MitM) and rewrites returned Wi-Fi / cell-tower coordinates | Uses a `LocalDevVPN` loopback tunnel and device pairing to invoke iOS's developer location-simulation service (same path as Xcode `Simulate Location`) |
-| **Prerequisites** | Signed app install only; **no PC/Mac, pairing file, VPN/loopback proxy, or CA certificate required**; works standalone over cellular | Requires a third-party proxy app (Surge / Shadowrocket / Loon / Quantumult X, etc.) or built-in Packet Tunnel, plus **installing and fully trusting a custom root CA certificate** | Requires installing and connecting **`LocalDevVPN`** and completing device pairing (some OS versions require a computer for initial pairing) |
-| **VPN Slot Usage** | **None** (no proxy needed within 15 km; optional long-distance anti-snapback rules reuse your existing proxy) | **Occupied** (relies on a proxy app or Packet Tunnel to intercept traffic) | **Occupied** (requires keeping the `LocalDevVPN` tunnel active, making it hard to coexist directly with other proxies) |
-| **`CoreLocation` Source Flags** | `isProducedByAccessory = true`<br>`isSimulatedBySoftware = false` (standard external GPS accessory) | `isProducedByAccessory = false`<br>`isSimulatedBySoftware = false` (regular network location) | `isProducedByAccessory = false`<br>`isSimulatedBySoftware = true` (explicitly flagged as software-simulated) |
-| **Trust Asset Version `1014` Impact** | **Unaffected** (no HTTPS MitM decryption; optional anti-snapback rules only `REJECT` requests) | **Broken on Trust Asset Version `1014`; works on earlier versions** | **Unaffected** (does not rely on `gs-loc` MitM decryption) |
-| **Main Limitations** | Requires sideloading/signing; distances >15 km are subject to `CLNmeaScreener` (requires anti-snapback rules or disabling Wi-Fi / Airplane Mode); background execution subject to Jetsam | **MitM fails on Trust Asset Version `1014`**; persistent `locationd` caches on newer iOS builds often require Airplane Mode or a reboot to clear | Requires maintaining device pairing state and the `LocalDevVPN` tunnel; carries the system-level `isSimulatedBySoftware = true` flag |
 
 ---
 
@@ -310,7 +285,7 @@ Reloc requires **iOS / iPadOS 16.0 or later** and does not support iOS 15 due to
 <details>
 <summary><strong>14. Why doesn't Reloc work in certain third-party apps, or why was my issue closed without response?</strong></summary>
 
-Reloc is strictly intended for accessory location protocol research, development debugging, and standard testing. **We do not support or adapt to check-in/attendance scenarios, risk-control or policy bypasses, or any use violating applicable rules or third-party terms — related inquiries or issues will not be handled and will be closed directly.** Additionally, as this project is no longer updated or maintained, new issues and technical support requests will no longer be handled; please refer to this README and the FAQ above for self-troubleshooting.
+Reloc is strictly intended for accessory location protocol research, development debugging, and standard testing. **We do not support or adapt to check-in/attendance scenarios, risk-control or policy bypasses, or any use violating applicable rules or third-party terms — related inquiries or issues will not be handled and will be closed directly.** When reporting a genuine protocol or app bug, please read this README and the FAQ first and include your device model, iOS version, and protocol logs.
 </details>
 
 ---

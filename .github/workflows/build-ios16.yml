@@ -1,0 +1,125 @@
+name: build-ios16
+
+on:
+  push:
+    branches: [ nofly, ios16 ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Install xcodegen + ldid
+        run: |
+          brew install xcodegen || brew upgrade xcodegen || true
+          brew install ldid || true
+          echo "xcodegen: $(command -v xcodegen || echo missing)"
+          echo "ldid: $(command -v ldid || echo missing)"
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (iOS 16.0 deployment target)
+        run: |
+          set +e
+          mkdir -p out
+          xcodebuild build \
+            -project Reloc.xcodeproj \
+            -scheme Reloc \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            > out/build.log 2>&1
+          STATUS=$?
+          set -e
+          echo "xcodebuild exit: $STATUS"
+          echo "----- errors -----"
+          grep -E "error:" out/build.log | head -80 || true
+          echo "----- tail -----"
+          tail -25 out/build.log || true
+          exit $STATUS
+
+      - name: Verify the snapback tunnel extension was embedded
+        run: |
+          APP="build/DerivedData/Build/Products/Release-iphoneos/Reloc.app"
+          APEX="$APP/PlugIns/RelocTunnel.appex"
+          find "$APP" -maxdepth 3 -name "*.appex" | head -10
+          if [ ! -d "$APEX" ]; then
+            echo "::error::RelocTunnel.appex missing - the built-in gs-loc blocker would be dead"
+            exit 1
+          fi
+          /usr/libexec/PlistBuddy -c "Print :NSExtension" "$APEX/Info.plist"
+          ls -l "$APEX"
+          otool -L "$APEX/RelocTunnel" | head -12
+
+      - name: Package IPAs
+        run: |
+          APP="build/DerivedData/Build/Products/Release-iphoneos/Reloc.app"
+          ls -la "$APP"
+
+          rm -rf stage-unsigned stage-troll
+          mkdir -p stage-unsigned/Payload stage-troll/Payload
+
+          cp -a "$APP" stage-unsigned/Payload/Reloc.app
+          (cd stage-unsigned && zip -qry ../Reloc-Unsigned.ipa Payload)
+
+          cp -a "$APP" stage-troll/Payload/Reloc.app
+          TROLL_APP="stage-troll/Payload/Reloc.app"
+          TROLL_APEX="$TROLL_APP/PlugIns/RelocTunnel.appex"
+          if command -v ldid >/dev/null 2>&1; then
+            ldid -SReloc/Support/Reloc-TrollStore.entitlements "$TROLL_APP/Reloc"
+            ldid -SReloc/Support/Reloc-TrollStore-Appex.entitlements "$TROLL_APEX/RelocTunnel"
+          else
+            echo "ldid missing, falling back to ad-hoc codesign"
+            codesign -f -s - "$TROLL_APP/Reloc" || true
+            codesign -f -s - "$TROLL_APEX/RelocTunnel" || true
+          fi
+          rm -rf "$TROLL_APP/_CodeSignature" "$TROLL_APEX/_CodeSignature"
+          (cd stage-troll && zip -qry ../Reloc-TrollStore.ipa Payload)
+
+          ls -lh *.ipa
+          unzip -l Reloc-TrollStore.ipa | head -5
+          echo "--- entitlement markers ---"
+          echo -n "app  platform-application: "; strings -a "$TROLL_APP/Reloc" | grep -c "platform-application" || true
+          echo -n "appex networkextension:    "; strings -a "$TROLL_APEX/RelocTunnel" | grep -c "packet-tunnel-provider" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-logs
+          path: out/build.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reloc-ipa
+          path: |
+            Reloc-TrollStore.ipa
+            Reloc-Unsigned.ipa
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create v1.0.7-ios16-nofly \
+            --title "Reloc 1.0.7 (iOS 16) · no Airplane Mode" \
+            --notes "Original 1.0.7 source, iOS 16.0 deployment target, plus the built-in gs-loc blocker. Long-distance targets no longer need Airplane Mode, a Location Services toggle, or a third-party proxy app. Reloc-TrollStore.ipa = TrollStore (platform-application + networkextension on app and appex). Reloc-Unsigned.ipa = sign it yourself; without the networkextension entitlement the blocker stays off." \
+            Reloc-TrollStore.ipa Reloc-Unsigned.ipa || \
+          gh release upload v1.0.7-ios16-nofly Reloc-TrollStore.ipa Reloc-Unsigned.ipa --clobber

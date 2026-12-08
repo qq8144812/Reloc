@@ -38,15 +38,22 @@ public struct SessionConfiguration: Sendable {
     public var intervalSeconds: TimeInterval
     /// 0 means run continuously until stopped manually.
     public var durationSeconds: TimeInterval
+    /// When the process has no Apple-issued MFi identity, keep the iAP2 link alive instead of
+    /// aborting the session. The accessory is then treated as "identified but not
+    /// MFi-authenticated": NMEA still streams and the log records exactly what the OS asked
+    /// for, which is what iOS 15 / sideload / TrollStore installs need to stay usable.
+    public var relaxedAuthentication: Bool
 
     public init(
         mode: SessionMode = .send,
         intervalSeconds: TimeInterval = 1.0,
-        durationSeconds: TimeInterval = 0
+        durationSeconds: TimeInterval = 0,
+        relaxedAuthentication: Bool = true
     ) {
         self.mode = mode
         self.intervalSeconds = max(1.0, intervalSeconds)
         self.durationSeconds = max(0, durationSeconds)
+        self.relaxedAuthentication = relaxedAuthentication
     }
 }
 
@@ -346,7 +353,7 @@ public final class AccessoryLocationSession {
     }
 
     /// Uses the same MFi / NMEA session and refresh workflow over a software-only endpoint.
-    public func start(configuration: SessionConfiguration, mfiSigner: RLMFiSigner) {
+    public func start(configuration: SessionConfiguration, mfiSigner: RLMFiSigner?) {
         resetCancellation()
         queue.async { [weak self] in
             guard let self else { return }
@@ -447,7 +454,7 @@ public final class AccessoryLocationSession {
     public func start(
         socket: RLStreamSocket,
         configuration: SessionConfiguration,
-        mfiSigner: RLMFiSigner,
+        mfiSigner: RLMFiSigner?,
         completion: (() -> Void)? = nil
     ) {
         resetCancellation()
@@ -560,7 +567,7 @@ public final class AccessoryLocationSession {
     private func runOnSocket(
         socket: RLStreamSocket,
         configuration: SessionConfiguration,
-        mfiSigner: RLMFiSigner,
+        mfiSigner: RLMFiSigner?,
         initialSnapshot: SessionSnapshot,
         overallWallDeadline: Date? = nil,
         keepRunningOnExit: Bool = false
@@ -690,6 +697,15 @@ public final class AccessoryLocationSession {
 
                     case 0x1D02: // IdentificationAccepted
                         snapshot.identified = true
+                        if mfiSigner == nil, configuration.relaxedAuthentication {
+                            // No Apple-issued identity available: treat the accessory as
+                            // accepted so NMEA can flow and the log shows the real reason.
+                            snapshot.authenticated = true
+                            emitEvent("mfi_auth_skipped", details: [
+                                "reason": "no_mfi_identity_relaxed_mode",
+                                "identity": RelocPrivilege.isPrivilegedInstall ? "privileged_install" : "sideload",
+                            ])
+                        }
                         onSnapshot(snapshot)
                         emitEvent("identification_accepted")
 
@@ -698,13 +714,26 @@ public final class AccessoryLocationSession {
                         throw IAP2LinkError.protocolError("Identification rejected: \(rejectedIds)")
 
                     case 0xAA00: // RequestAuthenticationCertificate
-                        let certBody = RLIAP2Parameter.encode(0, data: mfiSigner.certificateContainerData)
-                        try link.send(RLIAP2Message(identifier: 0xAA01, body: certBody))
+                        if let mfiSigner {
+                            let certBody = RLIAP2Parameter.encode(0, data: mfiSigner.certificateContainerData)
+                            try link.send(RLIAP2Message(identifier: 0xAA01, body: certBody))
+                        } else {
+                            emitEvent("mfi_certificate_unavailable", details: [
+                                "detail": "Accessory asked for an MFi certificate but no identity is installed",
+                            ], isError: true)
+                        }
 
                     case 0xAA02: // RequestAuthenticationChallengeResponse
                         let challenges = fields.filter { $0.identifier == 0 }.map(\.data)
                         guard challenges.count == 1 else {
                             throw IAP2LinkError.protocolError("Invalid authentication challenge parameters")
+                        }
+                        guard let mfiSigner else {
+                            emitEvent("mfi_challenge_unanswerable", details: [
+                                "detail": "Challenge received with no MFi identity installed",
+                            ], isError: true)
+                            if configuration.relaxedAuthentication { continue }
+                            throw IAP2LinkError.protocolError("Accessory authentication challenge received without an MFi identity")
                         }
                         let signature = try mfiSigner.signChallenge(challenges[0])
                         let sigBody = RLIAP2Parameter.encode(0, data: signature)
